@@ -1,0 +1,27 @@
+{
+  "name": "@aspect/image-compare",
+  "version": "0.1.0",
+  "description": "Zero-dependency image comparison web component with slider, diff, zoom, and directional navigation modes",
+  "type": "module",
+  "main": "image-compare.js",
+  "types": "image-compare.d.ts",
+  "exports": {
+    ".": {
+      "import": "./image-compare.js",
+      "types": "./image-compare.d.ts"
+    }
+  },
+  "files": [
+    "image-compare.js",
+    "image-compare.d.ts"
+  ],
+  "keywords": [
+    "image-compare",
+    "web-component",
+    "slider",
+    "diff",
+    "zoom"
+  ],
+  "license": "MIT",
+  "author": "Imazen"
+}

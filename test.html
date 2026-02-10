@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>image-compare test</title>
+<style>
+  body {
+    margin: 0;
+    background: #111;
+    color: #e0e0e0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  h2 {
+    padding: 16px;
+    margin: 0;
+    border-bottom: 1px solid #333;
+  }
+  .demo-section {
+    margin-bottom: 40px;
+  }
+  image-compare {
+    display: block;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    padding: 16px;
+    background: #1a1a1a;
+    border-bottom: 1px solid #333;
+  }
+  .tabs button {
+    padding: 8px 20px;
+    border: 1px solid #444;
+    background: #222;
+    color: #e0e0e0;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  .tabs button:hover { background: #333; }
+  .tabs button.active { background: #3b82f6; color: white; border-color: #3b82f6; }
+  .demo-section { display: none; }
+  .demo-section.active { display: block; }
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button class="active" onclick="showDemo('slider')">Slider Mode</button>
+  <button onclick="showDemo('directional')">Directional Mode</button>
+  <button onclick="showDemo('callback')">Callback Nav Mode</button>
+</div>
+
+<!-- Slider mode demo (zenquant-style) -->
+<div class="demo-section active" id="demo-slider">
+  <image-compare id="slider-demo"></image-compare>
+</div>
+
+<!-- Directional mode demo (coefficient-style) -->
+<div class="demo-section" id="demo-directional">
+  <image-compare id="dir-demo">
+    <div slot="header" style="color: #aaa; font-size: 0.85rem; display: flex; gap: 16px;">
+      <span>mozjpeg Q85</span>
+      <span>42.1 KB &middot; BPP 0.83</span>
+    </div>
+  </image-compare>
+</div>
+
+<!-- Callback navigation demo -->
+<div class="demo-section" id="demo-callback">
+  <image-compare id="cb-demo"></image-compare>
+</div>
+
+<script type="module">
+import './image-compare.js';
+
+// ---- Generate placeholder images via canvas ----
+function makeImage(width, height, color, label) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  // Background gradient
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, '#111');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Add some detail (grid lines)
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < width; x += 32) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+  }
+  for (let y = 0; y < height; y += 32) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+  }
+
+  // Label
+  ctx.fillStyle = 'white';
+  ctx.font = `${Math.min(48, width/8)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, width/2, height/2);
+
+  return canvas.toDataURL('image/png');
+}
+
+const W = 512, H = 384;
+
+// ---- Slider mode demo ----
+const sliderDemo = document.getElementById('slider-demo');
+sliderDemo.config = {
+  title: 'Quantizer Comparison',
+  mode: 'slider',
+  images: [
+    {
+      name: 'sunset_beach',
+      group: 'photos',
+      width: W, height: H,
+      variants: [
+        { name: 'original', url: makeImage(W, H, '#2244aa', 'Original'), stats: {} },
+        { name: 'zq-best', url: makeImage(W, H, '#2255bb', 'zq-best'), note: 'spd1 q100 d0.5',
+          stats: { butteraugli: 2.8, ssimulacra2: 85.2, png_bytes: 142000, time_ms: 120 } },
+        { name: 'imagequant', url: makeImage(W, H, '#3366cc', 'imagequant'), note: 's1 d50',
+          stats: { butteraugli: 3.1, ssimulacra2: 83.0, png_bytes: 138000, time_ms: 45 } },
+        { name: 'quantizr', url: makeImage(W, H, '#4477dd', 'quantizr'),
+          stats: { butteraugli: 4.2, ssimulacra2: 78.5, png_bytes: 155000, time_ms: 12 } },
+      ],
+    },
+    {
+      name: 'cloud_gradient',
+      group: 'photos',
+      width: W, height: H,
+      variants: [
+        { name: 'original', url: makeImage(W, H, '#557799', 'Original'), stats: {} },
+        { name: 'zq-best', url: makeImage(W, H, '#5588aa', 'zq-best'), note: 'spd1 q100 d0.5',
+          stats: { butteraugli: 5.2, ssimulacra2: 67.0, png_bytes: 98000, time_ms: 105 } },
+        { name: 'imagequant', url: makeImage(W, H, '#6699bb', 'imagequant'), note: 's1 d50',
+          stats: { butteraugli: 8.5, ssimulacra2: 52.3, png_bytes: 95000, time_ms: 40 } },
+        { name: 'quantizr', url: makeImage(W, H, '#77aacc', 'quantizr'),
+          stats: { butteraugli: 7.0, ssimulacra2: 58.1, png_bytes: 110000, time_ms: 10 } },
+      ],
+    },
+    {
+      name: 'vscode_dark',
+      group: 'screenshots',
+      width: W, height: H,
+      variants: [
+        { name: 'original', url: makeImage(W, H, '#333333', 'Original'), stats: {} },
+        { name: 'zq-best', url: makeImage(W, H, '#343434', 'zq-best'), note: 'spd1 q100 d0.5',
+          stats: { butteraugli: 3.5, ssimulacra2: 88.0, png_bytes: 45000, time_ms: 90 } },
+        { name: 'imagequant', url: makeImage(W, H, '#353535', 'imagequant'), note: 's1 d50',
+          stats: { butteraugli: 4.0, ssimulacra2: 86.5, png_bytes: 43000, time_ms: 35 } },
+        { name: 'quantizr', url: makeImage(W, H, '#363636', 'quantizr'),
+          stats: { butteraugli: 1.5, ssimulacra2: 92.0, png_bytes: 38000, time_ms: 8 } },
+      ],
+    },
+  ],
+  columns: [
+    { key: 'butteraugli', label: 'BA', direction: 'asc', format: v => v.toFixed(2) },
+    { key: 'ssimulacra2', label: 'SS2', direction: 'desc', format: v => v.toFixed(1) },
+    { key: 'png_bytes', label: 'PNG', direction: 'asc', format: v => v > 0 ? (v/1024).toFixed(1)+'K' : '-' },
+    { key: 'time_ms', label: 'ms', direction: 'asc', format: v => v.toFixed(1) },
+  ],
+  showKeyLegend: true,
+};
+
+// ---- Directional mode demo ----
+let dirBppIdx = 2;
+const bppValues = [0.5, 0.75, 1.0, 1.5, 2.0];
+const qualityValues = ['Q60', 'Q75', 'Q85', 'Q95'];
+let dirQualIdx = 2;
+
+function makeDirImage() {
+  return {
+    name: `image_${dirBppIdx}_${dirQualIdx}`,
+    width: W, height: H,
+    variants: [
+      { name: 'original', url: makeImage(W, H, '#884422', 'Original') },
+      { name: `mozjpeg-${qualityValues[dirQualIdx]}`, url: makeImage(W, H, '#995533', `BPP ${bppValues[dirBppIdx]} / ${qualityValues[dirQualIdx]}`) },
+    ],
+  };
+}
+
+function updateDirDemo() {
+  const demo = document.getElementById('dir-demo');
+  demo.currentImage = makeDirImage();
+  demo.directions = {
+    left: {
+      label: `BPP ${bppValues[Math.max(0, dirBppIdx-1)]}`,
+      enabled: dirBppIdx > 0,
+      go: () => { dirBppIdx = Math.max(0, dirBppIdx - 1); updateDirDemo(); },
+    },
+    right: {
+      label: `BPP ${bppValues[Math.min(bppValues.length-1, dirBppIdx+1)]}`,
+      enabled: dirBppIdx < bppValues.length - 1,
+      go: () => { dirBppIdx = Math.min(bppValues.length-1, dirBppIdx + 1); updateDirDemo(); },
+    },
+    up: {
+      label: `${qualityValues[Math.min(qualityValues.length-1, dirQualIdx+1)]}`,
+      enabled: dirQualIdx < qualityValues.length - 1,
+      go: () => { dirQualIdx = Math.min(qualityValues.length-1, dirQualIdx + 1); updateDirDemo(); },
+    },
+    down: {
+      label: `${qualityValues[Math.max(0, dirQualIdx-1)]}`,
+      enabled: dirQualIdx > 0,
+      go: () => { dirQualIdx = Math.max(0, dirQualIdx - 1); updateDirDemo(); },
+    },
+  };
+}
+
+const dirDemo = document.getElementById('dir-demo');
+dirDemo.config = {
+  mode: 'directional',
+  current: makeDirImage(),
+  directions: {
+    left: { label: 'BPP 0.75', enabled: true, go: () => { dirBppIdx--; updateDirDemo(); } },
+    right: { label: 'BPP 1.5', enabled: true, go: () => { dirBppIdx++; updateDirDemo(); } },
+    up: { label: 'Q95', enabled: true, go: () => { dirQualIdx++; updateDirDemo(); } },
+    down: { label: 'Q75', enabled: true, go: () => { dirQualIdx--; updateDirDemo(); } },
+  },
+  showKeyLegend: true,
+};
+
+// ---- Callback nav demo ----
+let cbIdx = 0;
+const cbImages = Array.from({length: 20}, (_, i) => ({
+  name: `generated_${i+1}`,
+  group: i < 10 ? 'set-a' : 'set-b',
+  width: W, height: H,
+  variants: [
+    { name: 'original', url: makeImage(W, H, `hsl(${i*18}, 50%, 30%)`, `Original #${i+1}`) },
+    { name: 'encoded', url: makeImage(W, H, `hsl(${i*18}, 40%, 25%)`, `Encoded #${i+1}`),
+      stats: { butteraugli: 2 + Math.random() * 5, ssimulacra2: 70 + Math.random() * 20 } },
+  ],
+}));
+
+const cbDemo = document.getElementById('cb-demo');
+cbDemo.config = {
+  title: 'Callback Navigation Demo',
+  mode: 'slider',
+  current: cbImages[0],
+  imageNav: {
+    prev: () => {
+      if (cbIdx > 0) { cbIdx--; return cbImages[cbIdx]; }
+      return null;
+    },
+    next: () => {
+      if (cbIdx < cbImages.length - 1) { cbIdx++; return cbImages[cbIdx]; }
+      return null;
+    },
+    positionLabel: `${cbIdx + 1}/${cbImages.length}`,
+  },
+  columns: [
+    { key: 'butteraugli', label: 'BA', direction: 'asc', format: v => v.toFixed(2) },
+    { key: 'ssimulacra2', label: 'SS2', direction: 'desc', format: v => v.toFixed(1) },
+  ],
+};
+
+// Update position label after navigation
+cbDemo.addEventListener('image-change', () => {
+  cbDemo.config.imageNav.positionLabel = `${cbIdx + 1}/${cbImages.length}`;
+});
+
+// ---- Tab switching ----
+window.showDemo = function(id) {
+  for (const section of document.querySelectorAll('.demo-section')) {
+    section.classList.remove('active');
+  }
+  for (const btn of document.querySelectorAll('.tabs button')) {
+    btn.classList.remove('active');
+  }
+  document.getElementById('demo-' + id).classList.add('active');
+  event.target.classList.add('active');
+};
+</script>
+
+</body>
+</html>
