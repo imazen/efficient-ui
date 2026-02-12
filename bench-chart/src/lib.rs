@@ -24,9 +24,15 @@
 //! assert!(svg.contains("<svg"));
 //! ```
 
+#![no_std]
 #![forbid(unsafe_code)]
 
-use std::fmt::Write;
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::Write;
 
 /// A data point in a chart series.
 #[derive(Debug, Clone)]
@@ -367,7 +373,7 @@ fn write_title(svg: &mut String, title: &str, width: u32) {
 
 fn write_grid(svg: &mut String, layout: &Layout, b: &Bounds) {
     let x_step = nice_step(b.x_max - b.x_min, 5);
-    let x_start = (b.x_min / x_step).ceil() * x_step;
+    let x_start = ceil_pos(b.x_min / x_step) * x_step;
     let mut x = x_start;
     while x <= b.x_max + x_step * 0.01 {
         let px = layout.map_x(x, b);
@@ -381,7 +387,7 @@ fn write_grid(svg: &mut String, layout: &Layout, b: &Bounds) {
     }
 
     let y_step = nice_step(b.y_max - b.y_min, 5);
-    let y_start = (b.y_min / y_step).ceil() * y_step;
+    let y_start = ceil_pos(b.y_min / y_step) * y_step;
     let mut y = y_start;
     while y <= b.y_max + y_step * 0.01 {
         let py = layout.map_y(y, b);
@@ -419,7 +425,7 @@ fn write_axes(svg: &mut String, layout: &Layout) {
 fn write_tick_labels(svg: &mut String, layout: &Layout, b: &Bounds) {
     // X ticks
     let x_step = nice_step(b.x_max - b.x_min, 5);
-    let x_start = (b.x_min / x_step).ceil() * x_step;
+    let x_start = ceil_pos(b.x_min / x_step) * x_step;
     let mut x = x_start;
     while x <= b.x_max + x_step * 0.01 {
         let px = layout.map_x(x, b);
@@ -434,7 +440,7 @@ fn write_tick_labels(svg: &mut String, layout: &Layout, b: &Bounds) {
 
     // Y ticks
     let y_step = nice_step(b.y_max - b.y_min, 5);
-    let y_start = (b.y_min / y_step).ceil() * y_step;
+    let y_start = ceil_pos(b.y_min / y_step) * y_step;
     let mut y = y_start;
     while y <= b.y_max + y_step * 0.01 {
         let py = layout.map_y(y, b);
@@ -605,7 +611,9 @@ pub fn nice_step(range: f64, target_ticks: usize) -> f64 {
     }
 
     let raw_step = range / target_ticks as f64;
-    let magnitude = 10f64.powf(raw_step.log10().floor());
+
+    // Find the power-of-10 magnitude <= raw_step (replaces 10^floor(log10(x)))
+    let magnitude = magnitude_of(raw_step);
     let normalized = raw_step / magnitude;
 
     let nice = if normalized <= 1.0 {
@@ -619,6 +627,34 @@ pub fn nice_step(range: f64, target_ticks: usize) -> f64 {
     };
 
     nice * magnitude
+}
+
+/// Find the largest power of 10 that is <= x. Pure integer-loop, no transcendentals.
+fn magnitude_of(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 1.0;
+    }
+    let mut mag = 1.0;
+    if x >= 1.0 {
+        while mag * 10.0 <= x {
+            mag *= 10.0;
+        }
+    } else {
+        while mag > x {
+            mag /= 10.0;
+        }
+    }
+    mag
+}
+
+/// Ceiling for positive f64 values (no libm needed).
+fn ceil_pos(x: f64) -> f64 {
+    let i = x as i64;
+    if x > i as f64 {
+        (i + 1) as f64
+    } else {
+        i as f64
+    }
 }
 
 /// Escape special XML characters for safe SVG text content.
@@ -660,6 +696,9 @@ pub mod colors {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+    use alloc::string::ToString;
+
     use super::*;
 
     #[test]
