@@ -464,7 +464,7 @@ const TEMPLATE = /* html */`
 </div>
 <div class="choice-tabs" id="choice-tabs"></div>
 <div class="metrics-section" id="metrics-section"></div>
-<div class="summary-toggle" id="summary-toggle" style="display:none">&#9660; Summary (averages across all images)</div>
+<div class="summary-toggle" id="summary-toggle" style="display:none">&#9660; Summary</div>
 <div class="summary-section" id="summary-section"></div>
 <div class="kbd-help" id="kbd-help"></div>
 `;
@@ -1398,11 +1398,16 @@ class ImageCompareElement extends HTMLElement {
   }
 
   #renderAggregatesTable(section, aggregates, columns) {
+    // Use aggregateColumns if provided, otherwise fall back to columns
+    const aggCols = this.#config.aggregateColumns || columns;
     const defaultFmt = (v) => typeof v === 'number' ? v.toFixed(2) : String(v ?? '-');
+    // Build format lookup from columns so aggregateColumns inherit formatters
+    const colFmts = {};
+    for (const col of columns) { if (col.format) colFmts[col.key] = col.format; }
 
     // Find best
     const best = {};
-    for (const col of columns) {
+    for (const col of aggCols) {
       const vals = aggregates.map(a => a.stats?.[col.key]).filter(v => v != null && v > 0);
       if (vals.length > 0) {
         best[col.key] = col.direction === 'asc' ? Math.min(...vals) : Math.max(...vals);
@@ -1420,12 +1425,12 @@ class ImageCompareElement extends HTMLElement {
     }
 
     let html = '<table class="summary-table"><tr><th>Variant</th>';
-    for (const col of columns) {
+    for (const col of aggCols) {
       const arrow = col.direction === 'asc' ? ' \u2193' : ' \u2191';
       const isSorted = this.#summarySort.key === col.key;
       const sortArrow = isSorted ? (this.#summarySort.asc ? ' \u25B2' : ' \u25BC') : '';
       const cls = isSorted ? ' class="sorted"' : '';
-      html += `<th${cls} data-sort="${col.key}" style="cursor:pointer">Avg ${this.#esc(col.label)} ${arrow}${sortArrow}</th>`;
+      html += `<th${cls} data-sort="${col.key}" style="cursor:pointer">${this.#esc(col.label)} ${arrow}${sortArrow}</th>`;
     }
     html += '</tr>';
 
@@ -1435,9 +1440,9 @@ class ImageCompareElement extends HTMLElement {
         ? `<a href="${this.#esc(a.nameUrl)}" target="_blank" rel="noopener">${this.#esc(a.name)}</a>`
         : this.#esc(a.name);
       html += `<td>${nameHtml}</td>`;
-      for (const col of columns) {
+      for (const col of aggCols) {
         const v = a.stats?.[col.key];
-        const fmt = col.format || defaultFmt;
+        const fmt = col.format || colFmts[col.key] || defaultFmt;
         const isBest = v != null && v === best[col.key] ? ' best' : '';
         html += `<td class="${isBest}">${v != null ? fmt(v) : '-'}</td>`;
       }
