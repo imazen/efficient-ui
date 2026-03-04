@@ -398,6 +398,8 @@ button.active { background: var(--_primary); color: white; border-color: var(--_
 .summary-table td:first-child, .summary-table th:first-child { text-align: left; cursor: default; }
 .summary-table .best { color: var(--_green); font-weight: 600; }
 .summary-table th.sorted { color: var(--_primary); }
+.metrics-table a, .summary-table a { color: inherit; text-decoration: underline; text-decoration-color: var(--_text-muted); text-underline-offset: 2px; }
+.metrics-table a:hover, .summary-table a:hover { text-decoration-color: var(--_primary); }
 
 /* ---- Keyboard help ---- */
 .kbd-help {
@@ -488,6 +490,7 @@ class ImageCompareElement extends HTMLElement {
   #continuousZoom = null;
   #activeGroup = null;
   #metricSort = { key: null, asc: true };
+  #summarySort = { key: null, asc: true };
   #summaryOpen = false;
 
   // Interaction state
@@ -556,9 +559,8 @@ class ImageCompareElement extends HTMLElement {
     root.addEventListener('touchend', this.#boundHandlers.touchend);
     viewport.addEventListener('scroll', this.#boundHandlers.scroll);
 
-    // Keyboard on the host element (needs tabindex)
-    if (!this.hasAttribute('tabindex')) this.setAttribute('tabindex', '0');
-    this.addEventListener('keydown', this.#boundHandlers.keydown);
+    // Keyboard on document so shortcuts work regardless of focus
+    document.addEventListener('keydown', this.#boundHandlers.keydown);
     window.addEventListener('resize', this.#boundHandlers.resize);
 
     // Initial render if config already set
@@ -568,7 +570,7 @@ class ImageCompareElement extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this.removeEventListener('keydown', this.#boundHandlers.keydown);
+    document.removeEventListener('keydown', this.#boundHandlers.keydown);
     window.removeEventListener('resize', this.#boundHandlers.resize);
   }
 
@@ -697,6 +699,7 @@ class ImageCompareElement extends HTMLElement {
     if (!img) return [];
     const choices = [{ name: 'original', note: '', isOriginal: true }];
     for (const v of img.variants) {
+      if (v.name === 'original') continue;
       choices.push({ name: v.name, note: v.note || '', isOriginal: false });
     }
     return choices;
@@ -704,6 +707,11 @@ class ImageCompareElement extends HTMLElement {
 
   #getChoiceNames() {
     return this.#getChoices().map(c => c.name);
+  }
+
+  #nonOriginalVariants() {
+    const img = this.#currentImage;
+    return img ? img.variants.filter(v => v.name !== 'original') : [];
   }
 
   #choiceSrc(choiceIdx) {
@@ -714,14 +722,14 @@ class ImageCompareElement extends HTMLElement {
       const orig = img.variants.find(v => v.name === 'original');
       return orig ? orig.url : img.variants[0]?.url || '';
     }
-    return img.variants[choiceIdx - 1]?.url || '';
+    return this.#nonOriginalVariants()[choiceIdx - 1]?.url || '';
   }
 
   #choiceLabel(choiceIdx) {
     const img = this.#currentImage;
     if (!img) return '';
     if (choiceIdx === 0) return 'original';
-    const v = img.variants[choiceIdx - 1];
+    const v = this.#nonOriginalVariants()[choiceIdx - 1];
     if (!v) return '';
     return v.name + (v.note ? ` (${v.note})` : '');
   }
@@ -748,7 +756,7 @@ class ImageCompareElement extends HTMLElement {
     const hasNav = !!this.#config.imageNav;
 
     // Clamp selected indices
-    const numChoices = img.variants.length + 1;
+    const numChoices = this.#nonOriginalVariants().length + 1;
     this.#selected = this.#selected.map(s => Math.min(s, numChoices - 1));
 
     // Header
@@ -1200,8 +1208,8 @@ class ImageCompareElement extends HTMLElement {
     }
     section.style.display = '';
 
-    // Only variants with stats (exclude original unless it has stats)
-    const variants = img.variants.filter(v => v.stats);
+    // Only non-original variants with stats
+    const variants = img.variants.filter(v => v.name !== 'original' && v.stats);
     if (variants.length === 0) { section.innerHTML = ''; return; }
 
     // Build sorted index array
@@ -1227,7 +1235,7 @@ class ImageCompareElement extends HTMLElement {
 
     // Which variants are selected? Map selected choice indices to variant indices
     const selVariantNames = new Set(
-      this.#selected.filter(s => s > 0).map(s => img.variants[s - 1]?.name)
+      this.#selected.filter(s => s > 0).map(s => this.#nonOriginalVariants()[s - 1]?.name)
     );
 
     const defaultFmt = (v) => typeof v === 'number' ? v.toFixed(2) : String(v ?? '-');
@@ -1247,9 +1255,12 @@ class ImageCompareElement extends HTMLElement {
       const v = variants[i];
       const active = selVariantNames.has(v.name) ? ' active' : '';
       // Map variant back to choice index (variant index + 1 since 0 = original)
-      const choiceIdx = img.variants.indexOf(v) + 1;
+      const choiceIdx = this.#nonOriginalVariants().indexOf(v) + 1;
       html += `<tr class="${active}" data-choice="${choiceIdx}">`;
-      html += `<td>${this.#esc(v.name)}${v.note ? ' *' : ''}</td>`;
+      const nameHtml = v.nameUrl
+        ? `<a href="${this.#esc(v.nameUrl)}" target="_blank" rel="noopener">${this.#esc(v.name)}</a>`
+        : this.#esc(v.name);
+      html += v.note ? `<td title="${this.#esc(v.note)}">${nameHtml}</td>` : `<td>${nameHtml}</td>`;
       for (const col of columns) {
         const val = v.stats?.[col.key];
         const fmt = col.format || defaultFmt;
@@ -1312,9 +1323,9 @@ class ImageCompareElement extends HTMLElement {
 
     for (const img of filtered) {
       for (const v of img.variants) {
-        if (!v.stats) continue;
+        if (!v.stats || v.name === 'original') continue;
         if (!totals[v.name]) {
-          totals[v.name] = { n: 0 };
+          totals[v.name] = { n: 0, nameUrl: v.nameUrl || null };
           names.push(v.name);
           for (const col of columns) totals[v.name][col.key] = 0;
         }
@@ -1328,7 +1339,7 @@ class ImageCompareElement extends HTMLElement {
 
     const avgs = names.map(name => {
       const t = totals[name];
-      const row = { name };
+      const row = { name, nameUrl: t.nameUrl };
       for (const col of columns) {
         row[col.key] = t.n > 0 ? t[col.key] / t.n : 0;
       }
@@ -1346,16 +1357,29 @@ class ImageCompareElement extends HTMLElement {
 
     const defaultFmt = (v) => typeof v === 'number' ? v.toFixed(2) : String(v ?? '-');
 
+    // Sort rows if a summary sort is active
+    if (this.#summarySort.key) {
+      const k = this.#summarySort.key;
+      const asc = this.#summarySort.asc;
+      avgs.sort((a, b) => asc ? (a[k] ?? Infinity) - (b[k] ?? Infinity) : (b[k] ?? -Infinity) - (a[k] ?? -Infinity));
+    }
+
     let html = '<table class="summary-table"><tr><th>Variant</th>';
     for (const col of columns) {
       const arrow = col.direction === 'asc' ? ' \u2193' : ' \u2191';
-      html += `<th>Avg ${this.#esc(col.label)} ${arrow}</th>`;
+      const sorted = this.#summarySort.key === col.key;
+      const sortArrow = sorted ? (this.#summarySort.asc ? ' \u25B2' : ' \u25BC') : '';
+      const cls = sorted ? ' class="sorted"' : '';
+      html += `<th${cls} data-sort="${col.key}" style="cursor:pointer">Avg ${this.#esc(col.label)} ${arrow}${sortArrow}</th>`;
     }
     html += '</tr>';
 
     for (const a of avgs) {
       html += '<tr>';
-      html += `<td>${this.#esc(a.name)}</td>`;
+      const nameHtml = a.nameUrl
+        ? `<a href="${this.#esc(a.nameUrl)}" target="_blank" rel="noopener">${this.#esc(a.name)}</a>`
+        : this.#esc(a.name);
+      html += `<td>${nameHtml}</td>`;
       for (const col of columns) {
         const v = a[col.key];
         const fmt = col.format || defaultFmt;
@@ -1366,6 +1390,11 @@ class ImageCompareElement extends HTMLElement {
     }
     html += '</table>';
     section.innerHTML = html;
+
+    // Wire up sort clicks
+    for (const th of section.querySelectorAll('th[data-sort]')) {
+      th.addEventListener('click', () => this.#sortSummary(th.dataset.sort));
+    }
   }
 
   #renderAggregatesTable(section, aggregates, columns) {
@@ -1380,16 +1409,32 @@ class ImageCompareElement extends HTMLElement {
       }
     }
 
+    // Sort rows if a summary sort is active
+    const sorted = [...aggregates];
+    if (this.#summarySort.key) {
+      const k = this.#summarySort.key;
+      const asc = this.#summarySort.asc;
+      sorted.sort((a, b) => asc
+        ? (a.stats?.[k] ?? Infinity) - (b.stats?.[k] ?? Infinity)
+        : (b.stats?.[k] ?? -Infinity) - (a.stats?.[k] ?? -Infinity));
+    }
+
     let html = '<table class="summary-table"><tr><th>Variant</th>';
     for (const col of columns) {
       const arrow = col.direction === 'asc' ? ' \u2193' : ' \u2191';
-      html += `<th>Avg ${this.#esc(col.label)} ${arrow}</th>`;
+      const isSorted = this.#summarySort.key === col.key;
+      const sortArrow = isSorted ? (this.#summarySort.asc ? ' \u25B2' : ' \u25BC') : '';
+      const cls = isSorted ? ' class="sorted"' : '';
+      html += `<th${cls} data-sort="${col.key}" style="cursor:pointer">Avg ${this.#esc(col.label)} ${arrow}${sortArrow}</th>`;
     }
     html += '</tr>';
 
-    for (const a of aggregates) {
+    for (const a of sorted) {
       html += '<tr>';
-      html += `<td>${this.#esc(a.name)}</td>`;
+      const nameHtml = a.nameUrl
+        ? `<a href="${this.#esc(a.nameUrl)}" target="_blank" rel="noopener">${this.#esc(a.name)}</a>`
+        : this.#esc(a.name);
+      html += `<td>${nameHtml}</td>`;
       for (const col of columns) {
         const v = a.stats?.[col.key];
         const fmt = col.format || defaultFmt;
@@ -1400,6 +1445,11 @@ class ImageCompareElement extends HTMLElement {
     }
     html += '</table>';
     section.innerHTML = html;
+
+    // Wire up sort clicks
+    for (const th of section.querySelectorAll('th[data-sort]')) {
+      th.addEventListener('click', () => this.#sortSummary(th.dataset.sort));
+    }
   }
 
   #renderKeyHelp(isDirectional) {
@@ -1416,8 +1466,8 @@ class ImageCompareElement extends HTMLElement {
       if (this.#config.directions.up) keys.push('<kbd>\u2191</kbd> ' + (this.#config.directions.up.label || 'up'));
       if (this.#config.directions.down) keys.push('<kbd>\u2193</kbd> ' + (this.#config.directions.down.label || 'down'));
     } else {
-      keys.push('<kbd>0</kbd> original');
-      keys.push('<kbd>1</kbd>-<kbd>9</kbd> variants');
+      keys.push('<kbd>1</kbd> original');
+      keys.push('<kbd>2</kbd>-<kbd>0</kbd> variants');
     }
     keys.push('<kbd>f</kbd> fit');
     keys.push('<kbd>n</kbd> native 1:1');
@@ -1587,6 +1637,19 @@ class ImageCompareElement extends HTMLElement {
       this.#metricSort.asc = col.direction === 'asc';
     }
     this.#render();
+  }
+
+  #sortSummary(key) {
+    const columns = this.#config.columns || [];
+    const col = columns.find(c => c.key === key);
+    if (!col) return;
+    if (this.#summarySort.key === key) {
+      this.#summarySort.asc = !this.#summarySort.asc;
+    } else {
+      this.#summarySort.key = key;
+      this.#summarySort.asc = col.direction === 'asc';
+    }
+    this.#renderSummary();
   }
 
   // ---- Slider positioning ----
@@ -1809,9 +1872,11 @@ class ImageCompareElement extends HTMLElement {
       case '0': case '1': case '2': case '3': case '4':
       case '5': case '6': case '7': case '8': case '9': {
         if (!isDirectional) {
-          const choiceIdx = parseInt(e.key);
-          const img = this.#currentImage;
-          if (img && choiceIdx <= img.variants.length) this.#toggleChoice(choiceIdx);
+          // 1=original(0), 2-9=choices 1-8, 0=choice 9
+          const digit = parseInt(e.key);
+          const choiceIdx = digit === 0 ? 10 : digit;
+          const numChoices = this.#nonOriginalVariants().length + 1;
+          if (this.#currentImage && choiceIdx <= numChoices) this.#toggleChoice(choiceIdx - 1);
         }
         e.preventDefault();
         break;
